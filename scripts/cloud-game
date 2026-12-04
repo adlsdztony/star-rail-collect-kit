@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if command -v node >/dev/null 2>&1; then
+  exec node "$script_dir/cloud-game.mjs" "$@"
+fi
+
+nvm_dir=${NVM_DIR:-$HOME/.nvm}
+node_path=$(find "$nvm_dir/versions/node" -maxdepth 3 -type f -name node 2>/dev/null | sort -V | tail -n 1)
+if [ -n "$node_path" ]; then
+  exec "$node_path" "$script_dir/cloud-game.mjs" "$@"
+fi
+
+printf '%s\n' 'Node.js 22.15 or newer is required.' >&2
+exit 1
