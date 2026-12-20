@@ -4,3 +4,14 @@
 /private/
 .env
 .env.*
+
+# Local credentials, browser state and runtime output
+*_key
+*.pem
+*.key
+/profile/
+/screen.png
+/control.sock
+/service.lock
+/service.log
+/chrome.log

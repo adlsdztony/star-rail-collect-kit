@@ -80,7 +80,7 @@ function prepareCameraLock() {
   return { x, y };
 }
 
-export async function withDevTools(socketUrl, run) {
+export async function connectDevTools(socketUrl) {
   const socket = new WebSocket(socketUrl);
   try {
     await new Promise((resolve, reject) => {
@@ -120,6 +120,16 @@ export async function withDevTools(socketUrl, run) {
       return reply.result.value;
     };
 
+    return { send, evaluate, socket };
+  } catch (error) {
+    socket.close();
+    throw error;
+  }
+}
+
+export async function withDevTools(socketUrl, run) {
+  const { send, evaluate, socket } = await connectDevTools(socketUrl);
+  try {
     return await run(send, evaluate);
   } finally {
     socket.close();
@@ -151,7 +161,7 @@ export async function lockCamera(send, evaluate) {
   }
 }
 
-export async function moveCamera(evaluate, dx, dy) {
+export async function moveCamera(evaluate, dx, dy, signal) {
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 320));
   let previousX = 0;
   let previousY = 0;
@@ -167,7 +177,7 @@ export async function moveCamera(evaluate, dx, dy) {
     }
     previousX = x;
     previousY = y;
-    if (step < steps) await delay(85);
+    if (step < steps) await delay(85, undefined, { signal });
   }
   return { dx: previousX, dy: previousY, hidden: result.hidden, pointerCaptured: result.pointerCaptured };
 }

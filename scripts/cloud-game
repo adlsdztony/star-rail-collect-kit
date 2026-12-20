@@ -1,16 +1,52 @@
 #!/bin/sh
 set -eu
 
+dir=${STAR_RAIL_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/star-rail-collect-kit}
+socket=$dir/control.sock
+
+request() {
+  printf '%s\0' "$PWD" "$@" | curl -q -s --fail-with-body --noproxy '*' --unix-socket "$socket" \
+    --data-binary @- http://localhost/
+}
+
+# Only retry connection refusal. Never replay a possibly dispatched command.
+call_service() {
+  if result=$(request "$@"); then
+    if [ -n "$result" ]; then printf '%s\n' "$result"; fi
+    exit 0
+  else
+    code=$?
+    if [ "$code" -ne 7 ]; then
+      printf '%s\n' "${result:-Service request failed (curl $code)}" >&2
+      exit "$code"
+    fi
+  fi
+}
+
+case ${1:-} in
+  ''|help|--help|-h) ;;
+  *) if [ -S "$socket" ]; then call_service "$@"; fi ;;
+esac
+
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-if command -v node >/dev/null 2>&1; then
-  exec node "$script_dir/cloud-game.mjs" "$@"
+node_path=$(command -v node || true)
+if [ -z "$node_path" ]; then
+  nvm_dir=${NVM_DIR:-$HOME/.nvm}
+  node_path=$(find "$nvm_dir/versions/node" -maxdepth 3 -type f -name node 2>/dev/null | sort -V | tail -n 1)
 fi
+if [ -z "$node_path" ]; then echo 'Node.js 22.15 or newer is required.' >&2; exit 1; fi
+case ${1:-} in
+  ''|help|--help|-h) exec "$node_path" "$script_dir/cloud-game.mjs" --help ;;
+  service-stop) echo '{"service":false}'; exit 0 ;;
+esac
 
-nvm_dir=${NVM_DIR:-$HOME/.nvm}
-node_path=$(find "$nvm_dir/versions/node" -maxdepth 3 -type f -name node 2>/dev/null | sort -V | tail -n 1)
-if [ -n "$node_path" ]; then
-  exec "$node_path" "$script_dir/cloud-game.mjs" "$@"
-fi
-
-printf '%s\n' 'Node.js 22.15 or newer is required.' >&2
+umask 077
+mkdir -p "$dir"
+setsid -f flock -n -F "$dir/service.lock" "$node_path" "$script_dir/cloud-game.mjs" --serve \
+  </dev/null >>"$dir/service.log" 2>&1
+for attempt in $(seq 1 100); do
+  if [ -S "$socket" ]; then call_service "$@"; fi
+  sleep 0.03
+done
+echo "Service unavailable. Check $dir/service.log" >&2
 exit 1
